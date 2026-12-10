@@ -270,6 +270,7 @@ function showView(name) {
 // Farben in fester Reihenfolge (für dunklen Hintergrund), Rest = "Sonstige" in Grau
 const PIE_COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#9085e9', '#e66767'];
 const PIE_OTHER_COLOR = '#5d6877';
+const PIE_EMPTY = '<circle cx="100" cy="100" r="90" fill="none" stroke="#252e3a" stroke-width="2" stroke-dasharray="4 4"/>';
 let lastSavedHomeJson = '';
 
 // Produkte der letzten Inventur zusammenfassen (gleiche Namen addieren), nach Menge sortiert
@@ -282,7 +283,7 @@ function getProductShares(inv) {
     if (!map.has(key)) map.set(key, { name, quantity: 0 });
     map.get(key).quantity += q;
   });
-  const list = [...map.values()].filter(p => p.quantity > 0).sort((a, b) => b.quantity - a.quantity);
+  const list = [...map.values()].sort((a, b) => b.quantity - a.quantity);
   const total = list.reduce((s, p) => s + p.quantity, 0);
   return {
     total,
@@ -308,9 +309,9 @@ function renderHome() {
   const latest = inventories[0];
   const { total, products } = getProductShares(latest);
 
-  if (!latest || total === 0) {
+  if (!latest || products.length === 0) {
     subtitle.textContent = 'Noch keine Inventur vorhanden';
-    svg.innerHTML = '<circle cx="100" cy="100" r="90" fill="none" stroke="#252e3a" stroke-width="2" stroke-dasharray="4 4"/>';
+    svg.innerHTML = PIE_EMPTY;
     legend.innerHTML = '<li class="legend-empty">Keine Produkte</li>';
     saveHomeToFirebase(latest, total, products);
     return;
@@ -320,9 +321,10 @@ function renderHome() {
 
   // Bis zu 7 Produkte bekommen eine eigene Farbe, der Rest wird im Diagramm zu "Sonstige"
   const maxSlices = PIE_COLORS.length;
-  const top = products.length > maxSlices + 1 ? products.slice(0, maxSlices) : products;
-  const rest = products.length > maxSlices + 1 ? products.slice(maxSlices) : [];
-  const slices = top.map((p, i) => ({ ...p, color: PIE_COLORS[i] }));
+  const inStock = products.filter(p => p.quantity > 0); // Anzahl 0 steht nur in der Legende
+  const top = inStock.length > maxSlices + 1 ? inStock.slice(0, maxSlices) : inStock;
+  const rest = inStock.slice(top.length);
+  const slices = top.map((p, i) => ({ ...p, color: PIE_COLORS[i] || PIE_OTHER_COLOR }));
   if (rest.length) {
     const q = rest.reduce((s, p) => s + p.quantity, 0);
     slices.push({ name: `Sonstige (${rest.length})`, quantity: q, percent: Math.round(q / total * 1000) / 10, color: PIE_OTHER_COLOR });
@@ -330,7 +332,7 @@ function renderHome() {
 
   const cx = 100, cy = 100, r = 92;
   let angle = -Math.PI / 2;
-  svg.innerHTML = '';
+  svg.innerHTML = slices.length ? '' : PIE_EMPTY;
   slices.forEach((s, i) => {
     const sweep = (s.quantity / total) * Math.PI * 2;
     let el;
@@ -369,8 +371,8 @@ function renderHome() {
   // Legende: alle Produkte der letzten Inventur mit Prozent
   legend.innerHTML = '';
   products.forEach((p, i) => {
-    const color = i < top.length ? PIE_COLORS[i] : PIE_OTHER_COLOR;
-    const sliceIndex = i < top.length ? i : slices.length - 1;
+    const color = (i < top.length && PIE_COLORS[i]) || PIE_OTHER_COLOR;
+    const sliceIndex = i < top.length ? i : (p.quantity > 0 ? slices.length - 1 : -1);
     const li = document.createElement('li');
     li.className = 'legend-item';
     li.innerHTML = `
@@ -964,7 +966,7 @@ function setupCreateModal() {
       return;
     }
 
-    if (quantity > 0) {
+    if (quantity >= 0) {
       tempItems.push({ name, quantity, ek, vk });
       productNameInput.value = '';
       productQtyInput.value = '1';
@@ -1090,7 +1092,7 @@ function setupDetailModal() {
       editProductName.focus();
       return;
     }
-    if (qty > 0) {
+    if (qty >= 0) {
       currentEditingItems.push({ name, quantity: qty, ek, vk });
       editProductName.value = '';
       editProductQty.value = '1';
